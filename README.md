@@ -1,4 +1,5 @@
 # TinyASR Studio · 离线语音识别工作台
+<img width="1909" height="924" alt="image" src="https://github.com/user-attachments/assets/bd28f399-7f25-4050-801e-b864bf5453a3" />
 
 > 纯浏览器本地 WebAssembly 语音识别工作台 —— 基于官方 **TinyASR (Zipformer INT4)** 引擎，无需任何后端推理服务，语音数据不出本机。
 
