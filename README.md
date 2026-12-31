@@ -1,147 +1,267 @@
-# tinyasr
+# TinyASR Studio · 离线语音识别工作台
 
-**tinyasr** is a lightweight speech recognition library and collection of quantized INT4 Zipformer models bringing competitive, multilingual ASR accuracy at a tiny download size (~30–38 MiB per model) for 75 languages to every device — mobile, desktop, and browser (WebAssembly).
+> 纯浏览器本地 WebAssembly 语音识别工作台 —— 基于官方 **TinyASR (Zipformer INT4)** 引擎，无需任何后端推理服务，语音数据不出本机。
 
-**Live Web Demo**: https://dkaraush.github.io/tinyasr/web/
+![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)
+![Engine](https://img.shields.io/badge/TinyASR-WASM%20v10%20INT4-38bdf8)
+![Offline](https://img.shields.io/badge/Offline-100%25%20Local-34d399)
+![UI](https://img.shields.io/badge/Frontend-Single%20HTML-7c3aed)
 
-**HuggingFace**: https://huggingface.co/TelegramMessenger/TinyASR
+TinyASR Studio 是一个单文件 HTML 的语音识别工作台界面。所有识别计算都通过 **TinyASR 官方 WebAssembly 模块**在浏览器 Worker 中执行，支持实时麦克风流式转写（含句末二遍精修）、本地音视频文件转写、`tinylid` 自动语种识别、`tinypar` 智能段落分行、真实词/字级时间戳与字幕导出。
 
-**Full Benchmark**: https://dkaraush.github.io/tinyasr/benchmark.html
+- 底层引擎与模型：[github.com/dkaraush/tinyasr](https://github.com/dkaraush/tinyasr)
+- 官方 Web Demo：[dkaraush.github.io/tinyasr/web/](https://dkaraush.github.io/tinyasr/web/)
+- 模型 Hugging Face 镜像：[huggingface.co/TelegramMessenger/TinyASR](https://huggingface.co/TelegramMessenger/TinyASR)
 
-<img src="benchmark.svg" width="1160">
+> **注意**：本仓库的 HTML **不包含**模型权重和二进制 `.wasm` 文件（体积原因，遵守官方原始分发结构）。首次使用请按下方「快速开始」把官方构建产物和模型放到对应目录。
 
-### Features
+---
 
-- **Tiny download & memory footprint**: ~30–38 MiB gzipped models covering 75 languages and script variants, taking around 120 MiB in RAM.
-- **Fast on-device inference**: ~48× realtime on Samsung Galaxy Z Fold7, ~155× realtime on Apple Silicon (M5 Pro, 4 threads), ~65× realtime on single-threaded WebAssembly (M5 Pro, relaxed SIMD; ~90×+ with 4 threads in Chrome) in full-context second-pass mode (`beam=4`).
-- **Streaming + second pass**: live streaming with real-time updates for the open sentence, plus a higher-accuracy chunked full-context pass over finished recordings with constant ~2–3 MiB audio RAM.
-- **Ready-to-use output**: punctuation, capitalization, word timestamps, automatic paragraph splitting for long text (>300 chars via 700 KB `tinypar`), built-in Silero VAD, and end-of-turn detection.
-- **Spoken language identification**: `tinylid` (78 languages, 4-bit Whisper-tiny encoder, ~4 MiB) is part of the library, with its own C API (`include/tinylid.h`), and hears only the speech Silero VAD finds (`tinylid_set_vad`, `tinylid_speech`): music, noise and silence are left out.
-- **Portable & zero dependencies**: multi-threaded Rust library with SIMD kernels for ARM (`i8mm`, `dotprod`, NEON), x86_64 (AVX-512 VNNI, AVX-VNNI, AVX2, AVX), and WebAssembly (SIMD128, Relaxed SIMD).
+## ✨ 功能特性
 
-### Building (Native)
+- **100% 纯浏览器本地推理**：使用官方编译的 `tinyasr*.wasm`（C API + Worker 协议），不依赖浏览器自带 `SpeechRecognition`，也无需云端服务器。
+- **实时麦克风流式识别**：AudioWorklet 在设备原生采样率下重采样至 **16 kHz 单声道**；内置 **Silero VAD** 与句末检测，实时显示流式草稿（`open` / `tail`）并在停顿或句末自动进行二遍精修。
+- **音视频文件转写**：浏览器本地解码（支持 wav / mp3 / m4a / ogg / flac / mp4 等），`OfflineAudioContext` 重采样后用 `tinyasr_file` 滑窗全上下文解码，显示实时进度、耗时与 RTF，支持中途取消。
+- **自动语种识别（tinylid）**：集成在同一 WASM 内的 4-bit 量化 `tinylid`，文件转写前自动判语种；麦克风识别过程中可按语音长度动态检测并自动切换模型（将历史音频重放给新语言模型重识别）。
+- **37 个共享模型包 / 95 种语言与变体代码**：简繁中文共用 `zh.tzf`（`zh-Hans` / `zh-Hant`）、英语俄语乌克兰语共用 `en-ru-uk.tzf` 等，另支持粤语 `yue` 及多种方言、文字体系变体。
+- **真实词级时间戳与智能分段**：字幕起止和每个词/字的时间都来自引擎真实输出（非按字数均摊）；悬停查看词时间、点击词或时间戳跳转播放、播放时实时高亮。可开启 `tinypar` 段落模型自动分行。
+- **真实的模型缓存与卸载**：下载走真实 `fetch`（带 MB 进度条）并写入浏览器 **Cache Storage**；「清理」执行 `cache.delete` 并调用 `tinyasr_free` 从 WASM 内存卸载；也支持从磁盘直接导入 `.tzf` / `.tzf.gz`。
+- **专业字幕编辑与导出**：分段卡片直接编辑、纯文本视图实时双向同步、关键词搜索高亮；一键复制、导出 **TXT / SRT / VTT / JSON**。
+- **专业音频分析仪**：时域波形 / 频谱能量切换，始终按时域信号计算真实 dBFS 与 RMS，支持能量门控预过滤（低于阈值的 40ms 音频帧置零降噪，时间轴保持不变）；按需运行 `requestAnimationFrame`，空闲或切后台自动暂停绘制。
+- **多种运行形态与双主题**：支持纯本地 WASM 模式与自定义本地 HTTP API 模式切换；内置暗黑实验室主题与浅色主题。
+
+---
+
+## 🚀 快速开始（本地运行）
+
+由于 WebAssembly Worker、AudioWorklet 与 `fetch` 的限制，**不要直接双击 HTML 用 `file://` 协议打开**，请通过本地 HTTP 服务器访问（多线程加速还需要 COOP/COEP 响应头）。
+
+### 1. 准备文件
+
+下载官方仓库中的构建产物（推荐直接使用官方已编译好的版本，无需自己装 Rust 工具链）：
+
+**方式 A：命令行一键下载（Linux / macOS，Windows Git Bash 同样适用）**
 
 ```bash
-cargo build --release --features c-api
-# library will be built at target/release/libtinyasr.a
-# include headers are at include/tinyasr.h and include/tinylid.h (language identification)
+mkdir -p tinyasr-studio/models
+cd tinyasr-studio
+
+# 将本项目的 tinyasr_studio.html 和 serve.py 放入当前目录
+# 1) 下载官方 WebAssembly 二进制
+BASE="https://raw.githubusercontent.com/dkaraush/tinyasr/main"
+for f in tinyasr.wasm tinyasr-relaxed.wasm tinyasr-mt.wasm tinyasr-mt-relaxed.wasm; do
+  curl -L -o "$f" "$BASE/web/$f"
+done
+
+# 2) 下载必需与推荐的辅助模型（VAD 必需，tinylid 与 tinypar 推荐）
+for m in silero_vad.onnx.gz tinylid.bin.gz tinypar.tpar.gz; do
+  curl -L -o "models/$m" "$BASE/models/$m"
+done
+
+# 3) 下载中文共享模型（简繁中文 zh.tzf.gz，约 37 MB；也可换成其他语言包）
+curl -L -o "models/zh.tzf.gz" "$BASE/models/zh.tzf.gz"
 ```
 
-### Models
+**方式 B：手动到 GitHub 网页下载**
 
-**Full Benchmark**: https://dkaraush.github.io/tinyasr/benchmark.html
+- 打开 [官方仓库](https://github.com/dkaraush/tinyasr)，进入 `web/` 目录，下载 `tinyasr.wasm`、`tinyasr-relaxed.wasm`（可选 `tinyasr-mt.wasm`、`tinyasr-mt-relaxed.wasm`）。
+- 进入 `models/` 目录，下载 `silero_vad.onnx.gz`、`tinylid.bin.gz`、`tinypar.tpar.gz` 以及需要的 `*.tzf.gz` 语言模型。
+- 文件放在哪里？支持以下三种布局之一（页面会自动探测）：
 
-<table>
-  <thead>
-    <tr>
-      <th rowspan="2">Size</th>
-      <th rowspan="2">Language</th>
-      <th colspan="4">FLEURS (WER / CER)</th>
-      <th colspan="4">Common Voice 17 (WER / CER)</th>
-    </tr>
-    <tr>
-      <th>tinyasr</th>
-      <th>MLKit</th>
-      <th>Apple Speech</th>
-      <th>Apple Dict</th>
-      <th>tinyasr</th>
-      <th>MLKit</th>
-      <th>Apple Speech</th>
-      <th>Apple Dict</th>
-    </tr>
-  </thead>
-  <tbody>
-    <tr><td rowspan="3" align="right">31.9 MiB</td><td>English</td><td align="right">7.8 / 3.4</td><td align="right">11.6 / 5.6</td><td align="right"><b>7.4 / 3.2</b></td><td align="right">12.1 / 5.6</td><td align="right">13.5 / 6.6</td><td align="right">22.3 / 12.9</td><td align="right"><b>11.7 / 5.8</b></td><td align="right">20.4 / 11.7</td></tr>
-    <tr><td>Russian</td><td align="right"><b>5.1 / 1.4</b></td><td align="right">11.6 / 3.4</td><td align="right">—</td><td align="right">10.8 / 3.0</td><td align="right"><b>7.6 / 2.1</b></td><td align="right">15.3 / 5.4</td><td align="right">—</td><td align="right">14.2 / 4.5</td></tr>
-    <tr><td>Ukrainian</td><td align="right"><b>6.5 / 1.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">12.9 / 6.0</td><td align="right"><b>8.6 / 2.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">15.2 / 7.1</td></tr>
-    <tr><td rowspan="2" align="right">35.5 MiB</td><td>Chinese (Simplified)</td><td align="right">10.0</td><td align="right">20.2</td><td align="right"><b>9.2</b></td><td align="right">11.7</td><td align="right">13.1</td><td align="right">26.0</td><td align="right"><b>12.2</b></td><td align="right">17.1</td></tr>
-    <tr><td>Chinese (Traditional)</td><td align="right"><b>9.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="3" align="right">30.4 MiB</td><td>Hindi</td><td align="right"><b>10.4 / 3.9</b></td><td align="right">26.5 / 10.3</td><td align="right">26.1 / 10.0</td><td align="right">30.9 / 16.9</td><td align="right"><b>10.8 / 4.1</b></td><td align="right">28.2 / 11.7</td><td align="right">29.6 / 10.3</td><td align="right">32.7 / 16.3</td></tr>
-    <tr><td>Urdu</td><td align="right"><b>13.1 / 4.6</b></td><td align="right">—</td><td align="right">92.1 / 37.7</td><td align="right">—</td><td align="right"><b>13.3 / 4.9</b></td><td align="right">—</td><td align="right">92.3 / 38.0</td><td align="right">—</td></tr>
-    <tr><td>Marathi</td><td align="right"><b>18.2 / 5.5</b></td><td align="right">—</td><td align="right">38.1 / 11.3</td><td align="right">—</td><td align="right"><b>18.1 / 4.0</b></td><td align="right">—</td><td align="right">34.0 / 7.8</td><td align="right">—</td></tr>
-    <tr><td rowspan="3" align="right">30.7 MiB</td><td>Spanish</td><td align="right">5.7 / 2.0</td><td align="right">7.4 / 2.9</td><td align="right"><b>4.9 / 1.9</b></td><td align="right">7.6 / 2.7</td><td align="right">8.9 / 3.3</td><td align="right">11.2 / 5.4</td><td align="right"><b>6.4 / 2.1</b></td><td align="right">11.7 / 5.1</td></tr>
-    <tr><td>Portuguese</td><td align="right">6.5 / 2.2</td><td align="right">9.4 / 3.7</td><td align="right"><b>4.8 / 1.9</b></td><td align="right">8.0 / 3.2</td><td align="right">9.1 / 3.5</td><td align="right">11.8 / 5.5</td><td align="right"><b>5.7 / 2.0</b></td><td align="right">11.1 / 5.0</td></tr>
-    <tr><td>Italian</td><td align="right">4.9 / 1.3</td><td align="right">7.3 / 2.3</td><td align="right"><b>4.2 / 1.4</b></td><td align="right">6.1 / 1.8</td><td align="right">7.5 / 2.3</td><td align="right">10.7 / 4.1</td><td align="right"><b>5.4 / 1.6</b></td><td align="right">9.6 / 3.2</td></tr>
-    <tr><td align="right">29.8 MiB</td><td>Arabic</td><td align="right"><b>5.0 / 2.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">19.1 / 6.9</td><td align="right"><b>6.2 / 1.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">24.6 / 9.3</td></tr>
-    <tr><td rowspan="2" align="right">30.8 MiB</td><td>French</td><td align="right">8.8 / 3.0</td><td align="right">19.2 / 8.7</td><td align="right"><b>7.1 / 2.5</b></td><td align="right">16.3 / 6.4</td><td align="right">13.6 / 5.0</td><td align="right">24.4 / 12.1</td><td align="right"><b>10.8 / 4.2</b></td><td align="right">20.4 / 9.6</td></tr>
-    <tr><td>German</td><td align="right">7.7 / 2.1</td><td align="right">13.6 / 4.5</td><td align="right"><b>6.8 / 2.2</b></td><td align="right">13.7 / 4.1</td><td align="right">9.4 / 2.9</td><td align="right">15.9 / 6.7</td><td align="right"><b>7.5 / 2.2</b></td><td align="right">16.2 / 6.1</td></tr>
-    <tr><td align="right">34.2 MiB</td><td>Bengali</td><td align="right"><b>14.4 / 4.6</b></td><td align="right">—</td><td align="right">71.4 / 19.8</td><td align="right">—</td><td align="right"><b>9.9 / 2.6</b></td><td align="right">—</td><td align="right">69.3 / 19.1</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">29.9 MiB</td><td>Indonesian</td><td align="right"><b>5.9 / 1.9</b></td><td align="right">10.2 / 4.4</td><td align="right">—</td><td align="right">7.5 / 4.0</td><td align="right"><b>6.3 / 2.3</b></td><td align="right">9.9 / 4.9</td><td align="right">—</td><td align="right">8.2 / 4.0</td></tr>
-    <tr><td>Malay</td><td align="right"><b>8.5 / 2.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">13.7 / 5.4</td><td align="right"><b>4.9 / 1.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">5.2 / 1.6</td></tr>
-    <tr><td rowspan="3" align="right">37.0 MiB</td><td>Japanese (Kanji + Kana)</td><td align="right">7.7</td><td align="right">11.9</td><td align="right"><b>6.2</b></td><td align="right">9.5</td><td align="right">15.1</td><td align="right">19.8</td><td align="right"><b>14.6</b></td><td align="right">18.4</td></tr>
-    <tr><td>Japanese (Hiragana)</td><td align="right"><b>5.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>16.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Japanese (Katakana)</td><td align="right"><b>5.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>16.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="4" align="right">37.0 MiB</td><td>Telugu</td><td align="right"><b>21.2 / 5.9</b></td><td align="right">—</td><td align="right">61.1 / 15.3</td><td align="right">—</td><td align="right"><b>36.3 / 7.7</b></td><td align="right">—</td><td align="right">65.9 / 13.7</td><td align="right">—</td></tr>
-    <tr><td>Tamil</td><td align="right"><b>25.0 / 8.2</b></td><td align="right">—</td><td align="right">85.9 / 28.6</td><td align="right">—</td><td align="right"><b>28.6 / 4.8</b></td><td align="right">—</td><td align="right">83.6 / 23.1</td><td align="right">—</td></tr>
-    <tr><td>Kannada</td><td align="right"><b>19.0 / 6.1</b></td><td align="right">—</td><td align="right">37.7 / 9.2</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Malayalam</td><td align="right"><b>18.7 / 5.7</b></td><td align="right">—</td><td align="right">83.0 / 20.6</td><td align="right">—</td><td align="right"><b>33.6 / 7.1</b></td><td align="right">—</td><td align="right">89.3 / 20.1</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">29.9 MiB</td><td>Turkish</td><td align="right"><b>7.5 / 2.1</b></td><td align="right">10.8 / 3.1</td><td align="right">—</td><td align="right">12.7 / 3.3</td><td align="right"><b>7.9 / 2.0</b></td><td align="right">11.7 / 3.4</td><td align="right">—</td><td align="right">14.6 / 4.8</td></tr>
-    <tr><td>Azerbaijani</td><td align="right"><b>10.6 / 3.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>10.7 / 2.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">37.9 MiB</td><td>Cantonese</td><td align="right">11.1</td><td align="right">—</td><td align="right"><b>8.8</b></td><td align="right">10.1</td><td align="right"><b>6.8</b></td><td align="right">—</td><td align="right">9.5</td><td align="right">9.7</td></tr>
-    <tr><td align="right">35.1 MiB</td><td>Vietnamese</td><td align="right"><b>6.8 / 4.0</b></td><td align="right">9.9 / 6.2</td><td align="right">—</td><td align="right">10.8 / 6.3</td><td align="right"><b>6.2 / 2.9</b></td><td align="right">13.2 / 7.7</td><td align="right">—</td><td align="right">7.7 / 4.5</td></tr>
-    <tr><td align="right">36.0 MiB</td><td>Korean</td><td align="right">5.5</td><td align="right">8.2</td><td align="right"><b>5.3</b></td><td align="right">8.5</td><td align="right"><b>5.1</b></td><td align="right">11.9</td><td align="right">6.4</td><td align="right">15.9</td></tr>
-    <tr><td align="right">34.2 MiB</td><td>Persian</td><td align="right"><b>5.5 / 1.9</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>11.7 / 3.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="5" align="right">36.5 MiB</td><td>Punjabi</td><td align="right"><b>16.6 / 6.9</b></td><td align="right">—</td><td align="right">61.6 / 20.1</td><td align="right">—</td><td align="right"><b>17.0 / 5.8</b></td><td align="right">—</td><td align="right">55.7 / 16.7</td><td align="right">—</td></tr>
-    <tr><td>Sinhala</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Gujarati</td><td align="right"><b>17.6 / 5.0</b></td><td align="right">—</td><td align="right">44.7 / 12.7</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Odia</td><td align="right"><b>19.7 / 4.7</b></td><td align="right">—</td><td align="right">50.6 / 14.6</td><td align="right">—</td><td align="right"><b>24.4 / 4.5</b></td><td align="right">—</td><td align="right">48.5 / 10.9</td><td align="right">—</td></tr>
-    <tr><td>Assamese</td><td align="right"><b>19.5 / 5.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>16.5 / 4.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">35.1 MiB</td><td>Thai</td><td align="right">8.7</td><td align="right">8.9</td><td align="right">—</td><td align="right"><b>8.3</b></td><td align="right">4.7</td><td align="right">4.8</td><td align="right">—</td><td align="right"><b>3.8</b></td></tr>
-    <tr><td>Lao</td><td align="right"><b>15.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>5.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">35.0 MiB</td><td>Amharic</td><td align="right"><b>17.8 / 5.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>26.8 / 10.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">34.2 MiB</td><td>Burmese</td><td align="right"><b>6.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="3" align="right">30.3 MiB</td><td>Polish</td><td align="right"><b>7.0 / 2.2</b></td><td align="right">11.9 / 4.6</td><td align="right">—</td><td align="right">12.8 / 6.5</td><td align="right"><b>6.0 / 1.6</b></td><td align="right">10.6 / 4.0</td><td align="right">—</td><td align="right">11.5 / 5.3</td></tr>
-    <tr><td>Czech</td><td align="right"><b>7.5 / 2.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">15.0 / 7.2</td><td align="right"><b>5.3 / 1.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">11.6 / 6.0</td></tr>
-    <tr><td>Slovak</td><td align="right"><b>5.6 / 2.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">11.9 / 5.9</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="3" align="right">32.6 MiB</td><td><a href="#uzbek-kotib">Uzbek (Latin)</a></td><td align="right"><b>10.1 / 2.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.6 / 1.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Uzbek (Mixed)</td><td align="right"><b>9.7</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Uzbek (Cyrillic)</td><td align="right"><b>10.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.9</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">35.1 MiB</td><td>Romanian</td><td align="right"><b>10.9 / 3.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">17.8 / 12.0</td><td align="right"><b>9.7 / 2.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">11.5 / 4.4</td></tr>
-    <tr><td>Albanian</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>12.8 / 3.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="7" align="right">36.5 MiB</td><td>Dutch</td><td align="right"><b>11.3 / 3.6</b></td><td align="right">14.6 / 6.2</td><td align="right">—</td><td align="right">16.9 / 6.6</td><td align="right">7.2 / 2.6</td><td align="right"><b>6.9 / 2.9</b></td><td align="right">—</td><td align="right">8.8 / 3.5</td></tr>
-    <tr><td>Afrikaans</td><td align="right"><b>18.8 / 8.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>14.5 / 4.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Swedish</td><td align="right"><b>14.5 / 4.5</b></td><td align="right">18.5 / 6.5</td><td align="right">—</td><td align="right">17.7 / 6.1</td><td align="right"><b>12.4 / 5.1</b></td><td align="right">16.9 / 7.9</td><td align="right">—</td><td align="right">13.8 / 6.0</td></tr>
-    <tr><td>Danish</td><td align="right"><b>16.8 / 8.2</b></td><td align="right">24.9 / 10.1</td><td align="right">—</td><td align="right">17.7 / 7.2</td><td align="right"><b>10.9 / 3.9</b></td><td align="right">20.4 / 9.2</td><td align="right">—</td><td align="right">13.9 / 5.0</td></tr>
-    <tr><td>Norwegian (Bokmål)</td><td align="right">9.5 / 4.2</td><td align="right"><b>8.9 / 2.9</b></td><td align="right">—</td><td align="right">13.3 / 4.8</td><td align="right">20.4 / 10.3</td><td align="right"><b>18.2 / 9.9</b></td><td align="right">—</td><td align="right">26.6 / 15.4</td></tr>
-    <tr><td>Norwegian (Nynorsk)</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>27.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Icelandic</td><td align="right"><b>10.8 / 4.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>13.6 / 3.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">28.7 MiB</td><td>Khmer</td><td align="right"><b>8.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">36.0 MiB</td><td>Kazakh</td><td align="right"><b>7.9 / 2.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>19.7 / 10.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Kyrgyz</td><td align="right"><b>10.4 / 4.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>12.6 / 8.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">35.1 MiB</td><td>Kurdish (Kurmanji)</td><td align="right"><b>34.8 / 14.9</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>11.5 / 2.9</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Kurdish (Sorani)</td><td align="right"><b>27.8 / 7.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>26.7 / 7.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">34.2 MiB</td><td>Greek</td><td align="right"><b>10.6 / 5.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">14.0 / 8.0</td><td align="right"><b>9.2 / 2.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">13.6 / 6.4</td></tr>
-    <tr><td rowspan="3" align="right">36.0 MiB</td><td>Hungarian</td><td align="right"><b>13.6 / 3.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">21.8 / 13.0</td><td align="right"><b>11.4 / 2.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">15.2 / 7.0</td></tr>
-    <tr><td>Finnish</td><td align="right"><b>9.1 / 2.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>9.3 / 1.7</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Estonian</td><td align="right"><b>9.7 / 2.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>15.9 / 3.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="7" align="right">35.1 MiB</td><td>Serbian (Cyrillic)</td><td align="right"><b>6.4 / 2.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>5.3 / 2.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Serbian (Latin)</td><td align="right"><b>6.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Bulgarian</td><td align="right"><b>9.2 / 2.9</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>9.7 / 2.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Croatian</td><td align="right"><b>8.7 / 2.8</b></td><td align="right">—</td><td align="right">—</td><td align="right">21.5 / 11.2</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Slovenian</td><td align="right"><b>10.3 / 3.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.5 / 2.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Bosnian</td><td align="right"><b>8.2 / 2.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Macedonian</td><td align="right"><b>6.0 / 2.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>5.1 / 1.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">35.0 MiB</td><td>Tajik</td><td align="right"><b>11.8 / 5.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>7.1 / 3.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">36.0 MiB</td><td>Hebrew</td><td align="right"><b>20.3 / 9.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">35.0 / 15.5</td><td align="right"><b>16.9 / 5.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">35.8 / 20.1</td></tr>
-    <tr><td align="right">35.1 MiB</td><td>Turkmen</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>14.9 / 3.4</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">35.1 MiB</td><td>Armenian</td><td align="right"><b>13.5 / 3.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>13.7 / 3.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Georgian</td><td align="right"><b>13.2 / 3.3</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>8.6 / 1.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">36.0 MiB</td><td>Tatar</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.5 / 3.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Bashkir</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.3 / 2.2</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">35.0 MiB</td><td>Mongolian</td><td align="right"><b>11.9 / 4.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td align="right">35.1 MiB</td><td>Belarusian</td><td align="right"><b>10.6 / 4.1</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>5.7 / 1.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td rowspan="2" align="right">35.1 MiB</td><td>Lithuanian</td><td align="right"><b>12.1 / 5.6</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>7.6 / 1.5</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-    <tr><td>Latvian</td><td align="right"><b>6.8 / 1.9</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td><td align="right"><b>6.2 / 2.0</b></td><td align="right">—</td><td align="right">—</td><td align="right">—</td></tr>
-  </tbody>
-</table>
+```text
+布局 A（平铺同级，最简单）              布局 B（推荐：模型放 models/）            布局 C（官方仓库原始布局）
+tinyasr-studio/                         tinyasr-studio/                          tinyasr/
+├── tinyasr_studio.html                 ├── tinyasr_studio.html                  ├── web/
+├── tinyasr.wasm                        ├── tinyasr.wasm                        │   ├── index.html (可换成你的)
+├── tinyasr-relaxed.wasm                ├── tinyasr-relaxed.wasm                 │   ├── tinyasr_studio.html
+├── silero_vad.onnx.gz                 ├── models/                             │   └── tinyasr*.wasm
+├── tinylid.bin.gz                     │   ├── silero_vad.onnx.gz               └── models/
+├── tinypar.tpar.gz                    │   ├── tinylid.bin.gz                       ├── silero_vad.onnx.gz
+└── zh.tzf.gz                          │   └── zh.tzf.gz                            └── *.tzf.gz
+                                       └── serve.py
+```
 
-### License
+> **说明**：
+> - `.gz` 压缩模型和解压后的 `.tzf` 都支持，页面会自动检测 gzip 魔数并用 `DecompressionStream('gzip')` 解压。
+> - 不想放到服务器目录？点击模型卡片上的 **「导入」** 可以直接从电脑磁盘选择 `.tzf` / `.tzf.gz` 加载进浏览器缓存。
+> - 只想先跑起来试试？点击页面上的 **「下载 / 缓存」** 会按当前语言配置去本地目录寻找模型，找不到时会给出明确的尝试路径。
 
-tinyasr, including the model files in `models/`, is licensed under the [Apache License 2.0](LICENSE).
+### 2. 启动带 COOP/COEP 头的本地服务器
 
-Models were trained primarily on [YODAS v3](https://huggingface.co/datasets/espnet/yodas3) (ESPnet, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)), a corpus of Creative Commons-licensed YouTube audio; see the dataset card for per-source attribution. Voice activity detection uses [Silero VAD](https://github.com/snakers4/silero-vad) (MIT).
+**一键运行本仓库的 `serve.py`**（零第三方依赖）：
 
-### Attribution
+```bash
+python serve.py
+# 默认自动打开浏览器访问 http://127.0.0.1:8080/tinyasr_studio.html
+# 可选参数：--port 9000  --host 0.0.0.0  --dir /path/to/folder  --no-open
+```
 
-<a id="uzbek-kotib"></a>
-- The Uzbek model was trained in collaboration with [kotib.ai](https://kotib.ai/), which contributed to dataset collection and benchmarking.
+<details>
+<summary>💡 如果你只复制了 HTML，还没下载 serve.py（点展开查看完整代码）</summary>
+
+把下面代码保存为 `serve.py`（与本页面同目录或放在包含 `.wasm` 的目录），然后运行 `python serve.py`：
+
+```python
+#!/usr/bin/env python3
+import argparse, http.server, os, socketserver, threading, webbrowser
+
+MIME = {
+    ".wasm": "application/wasm", ".tzf": "application/octet-stream", ".gz": "application/octet-stream",
+    ".onnx": "application/octet-stream", ".bin": "application/octet-stream", ".tpar": "application/octet-stream",
+    ".js": "text/javascript", ".mjs": "text/javascript", ".json": "application/json", ".html": "text/html; charset=utf-8",
+}
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def guess_type(self, path):
+        ext = os.path.splitext(str(path))[1].lower()
+        return MIME[ext] if ext in MIME else super().guess_type(path)
+    def end_headers(self):
+        self.send_header("Cross-Origin-Opener-Policy", "same-origin")
+        self.send_header("Cross-Origin-Embedder-Policy", "require-corp")
+        self.send_header("Cross-Origin-Resource-Policy", "cross-origin")
+        super().end_headers()
+
+class Server(socketserver.ThreadingMixIn, http.server.HTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--port", type=int, default=8080)
+    ap.add_argument("--dir", default=os.path.dirname(os.path.abspath(__file__)))
+    ap.add_argument("--no-open", action="store_true")
+    a = ap.parse_args()
+    os.chdir(os.path.abspath(a.dir))
+    srv = Server((a.host, a.port), Handler)
+    url = f"http://{a.host}:{a.port}/tinyasr_studio.html"
+    print(f"Open: {url}  (COOP/COEP enabled, Ctrl+C to stop)")
+    if not a.no_open:
+        threading.Timer(0.8, lambda: webbrowser.open(url)).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        pass
+```
+
+</details>
+
+正常启动后，顶部状态胶囊应显示绿色的 **`本地 WASM · v10 · 4线程`**（没有跨源隔离头时显示 `单线程` 也可正常使用）。
+
+---
+
+## 🌐 部署到公网服务器（Nginx / 宝塔面板）
+
+公网部署时，必须满足两个浏览器硬性条件才能开启多线程与麦克风权限：
+
+1. **HTTPS 安全上下文**：`crossOriginIsolated`（SharedArrayBuffer）和麦克风 `getUserMedia` 都要求 `https://` 域名（或本机 `http://localhost`）。直接用 `http://公网IP` 访问会退回单线程且无法授权麦克风。
+2. **COOP / COEP 响应头**：让服务器返回以下响应头，否则页面会自动回退单线程。
+
+### 宝塔面板（Nginx）
+
+1. 宝塔面板 → **网站** → 对应站点右侧 **「设置」** → **「配置文件」**。
+2. 在 `server { ... }` 块中加入（若 `location` 块内已有其他 `add_header`，请同时放进 `location / { ... }` 块内，避免 Nginx 继承规则覆盖）：
+   ```nginx
+   add_header Cross-Origin-Opener-Policy "same-origin" always;
+   add_header Cross-Origin-Embedder-Policy "require-corp" always;
+   add_header Cross-Origin-Resource-Policy "cross-origin" always;
+   ```
+3. 保存后重载 Nginx（宝塔一般自动检测并重载，也可在 **软件商店 → Nginx → 重载配置** 手动操作）。
+4. 在站点 **SSL → Let's Encrypt** 申请免费证书并开启 **强制 HTTPS**。
+5. 浏览器 **`Ctrl + F5`** 强刷页面验证。
+
+### 通用 Nginx 配置片段
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name asr.example.com;
+    # ssl_certificate ...; ssl_certificate_key ...;
+
+    root /var/www/tinyasr-studio;
+    index tinyasr_studio.html;
+
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Embedder-Policy "require-corp" always;
+    add_header Cross-Origin-Resource-Policy "cross-origin" always;
+
+    location / {
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
+        add_header Cross-Origin-Resource-Policy "cross-origin" always;
+        try_files $uri $uri/ =404;
+    }
+
+    location ~* \.wasm$ {
+        default_type application/wasm;
+        add_header Cross-Origin-Opener-Policy "same-origin" always;
+        add_header Cross-Origin-Embedder-Policy "require-corp" always;
+        add_header Cross-Origin-Resource-Policy "cross-origin" always;
+    }
+}
+```
+
+> 默认配置下 `.gz` 模型不要开启 `Content-Encoding: gzip` 强制响应头，让浏览器拿到原始压缩字节由页面内 `gunzip` 解压（进度条更准确）。即便服务器设置了 `Content-Encoding: gzip` 让浏览器自动解压，页面的魔数检测也兼容。
+
+### GitHub Pages 部署说明
+
+GitHub Pages 无法自定义响应头：页面在 GitHub Pages 上**可以直接以单线程模式运行**（WASM SIMD 加速仍然有效），多线程 `SharedArrayBuffer` 会自动降级。若需在 GitHub Pages 开启多线程，可参考官方仓库 [`web/sw.js`](https://github.com/dkaraush/tinyasr/blob/main/web/sw.js) 的 Service Worker 方式注入 COOP/COEP 头（首次访问会自动刷新一次页面）。
+
+---
+
+## 🎛️ 核心参数与工作原理说明
+
+| 参数 | 真实行为说明 |
+| --- | --- |
+| **解码模式** | `流式 + 二遍精修`：会话 `beam=4, low_cpu=0`（流式草稿 + 停顿句末全上下文重解码）；`仅流式低延迟`：`beam=1`（greedy）+ `low_cpu=1`（降低 CPU 峰值）；`离线高精二遍`：文件走 `tinyasr_file` 全上下文解码，麦克风停止后还会额外对整段录音跑一次 `tinyasr_file` 精解。 |
+| **静音门控预过滤** | 页面 dBFS 滑块是对送入引擎前的音频帧做**能量置零预门控**（低于阈值的 40ms 帧置零，保留原时间轴）。模型自带的 **Silero VAD 始终开启**（其神经阈值由模型文件内置 `vad_on`/`vad_off` 决定）。 |
+| **标点与大小写** | TinyASR 模型二遍解码器内置输出标点和大小写，C API 无独立开关，因此界面上不提供假的“开关”，只保留真实控制 `tinypar` 段落分行模型的开关。 |
+| **推理线程数** | 真实控制 `tinyasr-mt.wasm` 在 SharedArrayBuffer 上启动的辅助 Web Worker 数量（需跨源隔离与 HTTPS）。更改后自动重启引擎并从缓存重载已加载模型。 |
+| **Relaxed SIMD** | 开启时优先加载 `tinyasr-relaxed.wasm`（relaxed-simd int8 dot），关闭时加载标准 SIMD128 `tinyasr.wasm`，浏览器不支持时自动回退。 |
+| **RTF / TTFT / WASM 内存** | 全部为 Worker 内实测值：`RTF = 推理耗时 / 音频秒数`，`TTFT` 为首次送入音频到首次产出文本的耗时，内存为 `MEM.buffer.byteLength` 换算的 WASM 线性内存大小（未测量时显示 `--`）。 |
+| **置信度显示** | TinyASR 词级 JSON 不含置信度字段，界面因此不展示伪造的百分比，只展示真实语言代码、词数/时长和「已手动编辑」标记。 |
+
+## 🔌 自定义本地 HTTP API 模式（可选）
+
+点击顶部状态胶囊可切换到 **「本地 HTTP API 模式」**（默认是 WASM 模式，完全不依赖网络服务）。在「设置」中填写接口地址：
+
+- **请求方式**：`POST`（`multipart/form-data`）
+  - `file`：16 kHz 单声道 16-bit WAV 音频文件
+  - `language`：语言代码（如 `zh-Hans`、`en`）或 `auto`
+- **响应格式**（JSON，支持三种之一）：
+  - `{ "text": "整段文本\n第二行..." }`
+  - `{ "words": [{ "text": "...", "start": 0.1, "end": 0.5, "join": false }, ...] }`
+  - `{ "segments": [{ "start": 0.0, "end": 3.2, "text": "..." }, ...] }`
+- 跨域调用请在你的 API 服务端开启 CORS（允许页面所在 Origin 访问）。
+
+## ⌨️ 快捷键
+
+| 快捷键 | 功能 |
+| --- | --- |
+| `Ctrl + Space` | 开始 / 停止麦克风实时录音 |
+| `Space` | 播放 / 暂停已加载音频（焦点不在输入框时） |
+| `Esc` | 关闭当前弹窗 |
+
+## ❓ 常见问题（FAQ）
+
+**1. 黄色横幅提示「未检测到跨源隔离（COOP/COEP 响应头）」？**
+不是报错，引擎已在单线程下正常工作。公网服务器（宝塔 / Nginx）按上文加上响应头并配合 HTTPS 访问即可变成多线程；不需要多线程可直接忽略（页面上可点「知道了，保持单线程」）。
+
+**2. 红色报错「无法获取 tinyasr.wasm」或「无法获取 silero_vad.onnx」？**
+- 确认你不是双击 HTML 用 `file://` 打开的（`file://` 下浏览器禁止 `fetch`）。请用 `python serve.py` 通过 `http://` 打开。
+- 确认报错信息中列出的 URL 对应的文件确实存在于服务器目录。部分受限静态服务器（例如某些在线 HTML 预览器）会拒绝 `.onnx` 或 `.gz` 后缀返回 403，这种情况下请换自己的静态服务器，或使用页面报错框里的 **「从磁盘选择引擎/模型文件导入」** 手动选中本地文件。
+
+**3. 点击录音没反应或报权限错误？**
+检查是否通过 `https://` 或 `http://localhost` 访问，并检查浏览器地址栏的麦克风权限开关。首次加载麦克风前会自动下载/加载对应语言的模型（约 30–38 MB），下载期间按钮会有进度提示，请稍候。
+
+**4. 换了语言后为什么首次识别要等几秒？**
+很多语言是共享一个模型的（例如简体和繁体中文都用 `zh.tzf`，英语和俄语都用 `en-ru-uk.tzf`），同一模型包切换语言代码无需重新下载模型；只有跨模型包（例如中文切到日语 `ja.tzf`）才会加载新模型包。首次加载后模型同时缓存在浏览器 Cache Storage 和 WASM 内存中，后续切换即时完成。
+
+**5. 如何彻底清理离线缓存？**
+点模型卡片上的「清理」会删除当前模型包的 Cache Storage 并卸载 WASM 内存中的模型实例。也可以在浏览器开发者工具 **Application → Cache Storage → tinyasr-studio-v1** 中清空全部缓存。
+
+## 📄 许可与致谢
+
+- 底层引擎、WASM 接口设计与 INT4 模型来自 **[dkaraush/tinyasr](https://github.com/dkaraush/tinyasr)**（Apache-2.0 License），模型由 Telegram Messenger 团队等开源（Hugging Face: `TelegramMessenger/TinyASR`），训练数据主要基于 YODAS v3。
+- 语音活动检测使用 **[Silero VAD](https://github.com/snakers4/silero-vad)**（MIT License）。
+- 本工作台界面与上层交互逻辑为独立开发（可随本仓库采用 Apache-2.0 License 开源）。如果重新发布包含官方模型或二进制文件的发行包，请保留相应许可证声明。
